@@ -7,6 +7,9 @@ import streamlit as st
 import agent
 import tools
 from db import query_one
+from generate_data import ensure_demo_data
+
+ensure_demo_data()
 
 st.title("ShopAssist")
 st.caption("Enter a ticket ID like T00042 to resolve it, or just chat. "

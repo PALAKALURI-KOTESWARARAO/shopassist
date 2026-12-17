@@ -5,7 +5,7 @@ Run:  python generate_data.py      (recreates shopease.db from scratch)
 import random
 from datetime import date, timedelta
 
-from db import DB_PATH, init_db, transaction
+from db import DB_PATH, init_db, read, transaction
 
 random.seed(42)
 TODAY = date.today()
@@ -139,39 +139,50 @@ def make_tickets(orders):
     return rows
 
 
-def main():
-    for suffix in ("", "-wal", "-shm"):                 # start from a clean database
-        DB_PATH.with_name(DB_PATH.name + suffix).unlink(missing_ok=True)
-    init_db()
-    #this function initializes the database by creating the necessary tables
-    #  and schema defined in the SCHEMA variable. 
-    # It ensures that the database is ready to store customer, order, and ticket data.
-
+def _insert_demo_data(conn):
     customers = make_customers()
     orders, items = make_orders(customers)
     tickets = make_tickets(orders)
 
+    conn.executemany(
+        "INSERT INTO customers (customer_id, name, email, city, tier, joined) "
+        "VALUES (:customer_id, :name, :email, :city, :tier, :joined)", customers)
+    conn.executemany(
+        "INSERT INTO orders (order_id, customer_id, total, order_date, status, delivered_date, "
+        "tracking, payment_method, payment_status) "
+        "VALUES (:order_id, :customer_id, :total, :order_date, :status, :delivered_date, "
+        ":tracking, :payment_method, :payment_status)", orders)
+    conn.executemany(
+        "INSERT INTO order_items (order_id, product_id, name, price, qty, warranty_months) "
+        "VALUES (:order_id, :product_id, :name, :price, :qty, :warranty_months)", items)
+    conn.executemany(
+        "INSERT INTO tickets (ticket_id, customer_id, order_id, category, subject, message, "
+        "priority, created_at) "
+        "VALUES (:ticket_id, :customer_id, :order_id, :category, :subject, :message, "
+        ":priority, :created_at)", tickets)
+    return customers, orders, tickets
+
+
+def ensure_demo_data():
+    """Create the schema and seed demo records only when the database is empty."""
+    init_db()
+    with read() as conn:
+        if conn.execute("SELECT 1 FROM customers LIMIT 1").fetchone():
+            return
+
     with transaction() as conn:
-        conn.executemany(
-            "INSERT INTO customers (customer_id, name, email, city, tier, joined) " 
-            #column names in the customers table
-            "VALUES (:customer_id, :name, :email, :city, :tier, :joined)", customers)
-             #values are unpaked from the customers list of dictionaries
-        #conn.executemany() is a method that allows us to execute the same SQL statement
-        # multiple times with different parameter values. It takes two arguments: the SQL statement and a
-        conn.executemany(
-            "INSERT INTO orders (order_id, customer_id, total, order_date, status, delivered_date, "
-            "tracking, payment_method, payment_status) "
-            "VALUES (:order_id, :customer_id, :total, :order_date, :status, :delivered_date, "
-            ":tracking, :payment_method, :payment_status)", orders)
-        conn.executemany(
-            "INSERT INTO order_items (order_id, product_id, name, price, qty, warranty_months) "
-            "VALUES (:order_id, :product_id, :name, :price, :qty, :warranty_months)", items)
-        conn.executemany(
-            "INSERT INTO tickets (ticket_id, customer_id, order_id, category, subject, message, "
-            "priority, created_at) "
-            "VALUES (:ticket_id, :customer_id, :order_id, :category, :subject, :message, "
-            ":priority, :created_at)", tickets)
+        if conn.execute("SELECT 1 FROM customers LIMIT 1").fetchone():
+            return
+        _insert_demo_data(conn)
+
+
+def main():
+    for suffix in ("", "-wal", "-shm"):                 # start from a clean database
+        DB_PATH.with_name(DB_PATH.name + suffix).unlink(missing_ok=True)
+    init_db()
+
+    with transaction() as conn:
+        customers, orders, tickets = _insert_demo_data(conn)
 
     print(f"Wrote {len(customers)} customers, {len(orders)} orders, {len(tickets)} tickets to {DB_PATH}")
 
